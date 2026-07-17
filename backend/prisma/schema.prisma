@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WithdrawalMethod {
+  MOMO
+  PAYPAL
+  BANK
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  PROCESSING
+  PAID
+  FAILED
+  REJECTED
+}
+
+model User {
+  id              String   @id @default(cuid())
+  username        String   @unique
+  email           String   @unique
+  phone           String
+  passwordHash    String
+  tier            Int      @default(0)
+  balance         Decimal  @default(0) @db.Decimal(12, 2)
+  adsWatchedToday Int      @default(0)
+  lastAdDate      String?
+  paused          Boolean  @default(false)
+  forceLogoutAt   BigInt?
+  createdAt       DateTime @default(now())
+
+  // Saved payout details, filled in when the user requests a withdrawal
+  momoNumber      String?
+  momoNetwork     String?
+  paypalEmail     String?
+  bankCode        String?
+  bankAccountNo   String?
+  bankAccountName String?
+
+  transactions Transaction[]
+  withdrawals  Withdrawal[]
+
+  @@map("users")
+}
+
+model Admin {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  @@map("admins")
+}
+
+model Ad {
+  id              String   @id @default(cuid())
+  title           String
+  mediaUrl        String
+  mediaType       String
+  reward          Decimal? @db.Decimal(12, 2)
+  maxShows        Int?
+  durationSeconds Int      @default(15)
+  showCount       Int      @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@map("ads")
+}
+
+model Tier {
+  level Int     @id
+  price Decimal @db.Decimal(12, 2)
+  ads   Int
+
+  @@map("tiers")
+}
+
+model Settings {
+  id                  Int     @id @default(1)
+  defaultAdsAllowance Int     @default(5)
+  adRewardMin         Decimal @default(8) @db.Decimal(12, 2)
+  adRewardMax         Decimal @default(16) @db.Decimal(12, 2)
+
+  @@map("settings")
+}
+
+model Transaction {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String // "Tier purchase" | "Withdrawal" | "Ad reward"
+  amount    Decimal  @db.Decimal(12, 2)
+  reference String?
+  createdAt DateTime @default(now())
+
+  @@map("transactions")
+}
+
+model Withdrawal {
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount        Decimal          @db.Decimal(12, 2)
+  method        WithdrawalMethod
+  status        WithdrawalStatus @default(PENDING)
+  destination   Json // snapshot of payout details used for this request
+  providerRef   String? // reference returned by Paystack/PayPal once processed
+  failureReason String?
+  createdAt     DateTime         @default(now())
+  processedAt   DateTime?
+
+  @@map("withdrawals")
+}
+
+// Every incoming Paystack webhook event id we've already processed,
+// so retried webhooks can never double-credit a user.
+model ProcessedWebhookEvent {
+  id        String   @id // Paystack event reference / id
+  createdAt DateTime @default(now())
+
+  @@map("processed_webhook_events")
+}
